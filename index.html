@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Pulse - Auto Fire</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #020205; 
+            overflow: hidden; 
+            color: #fff; 
+            font-family: 'Segoe UI', sans-serif;
+        }
+        canvas { display: block; }
+        
+        .ui {
+            position: absolute; top: 20px; left: 20px; pointer-events: none;
+            text-shadow: 0 0 10px rgba(0, 242, 255, 0.5);
+        }
+        #score { font-size: 48px; font-weight: 900; color: #00f2ff; }
+        
+        .game-over {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; display: none; background: rgba(0, 0, 0, 0.9);
+            padding: 50px; border: 2px solid #ff0055; border-radius: 15px;
+            z-index: 10;
+        }
+        button {
+            padding: 12px 30px; border: 2px solid #00f2ff; background: transparent;
+            color: #00f2ff; font-weight: bold; cursor: pointer; border-radius: 5px;
+            margin-top: 20px; text-transform: uppercase; transition: 0.3s;
+        }
+        button:hover { background: #00f2ff; color: #000; }
+    </style>
+</head>
+<body>
+
+<div class="ui">
+    <div style="font-size: 12px; letter-spacing: 2px; color: #555;">PULSE ENERGY</div>
+    <div id="score">0</div>
+</div>
+
+<div class="game-over" id="gameOver">
+    <h1 style="color:#ff0055; margin-bottom: 10px;">CORE BREACHED</h1>
+    <p id="finalScore"></p>
+    <button onclick="location.reload()">RESTART SYSTEM</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let score = 0;
+let gameActive = true;
+let enemies = [];
+let projectiles = [];
+let particles = [];
+let isMouseDown = false;
+let mousePos = { x: 0, y: 0 };
+let fireInterval;
+
+class Player {
+    constructor(x, y, radius, color) {
+        this.x = x; this.y = y; this.radius = radius; this.color = color;
+    }
+    draw() {
+        ctx.save();
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+class Projectile {
+    constructor(x, y, radius, color, velocity) {
+        this.x = x; this.y = y; this.radius = radius;
+        this.color = color; this.velocity = velocity;
+    }
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+    }
+    update() {
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+        this.draw();
+    }
+}
+
+class Enemy {
+    constructor(x, y, radius, color, velocity) {
+        this.x = x; this.y = y; this.radius = radius;
+        this.color = color; this.velocity = velocity;
+    }
+    draw() {
+        ctx.save();
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+    }
+    update() {
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+        this.draw();
+    }
+}
+
+class Particle {
+    constructor(x, y, radius, color, velocity) {
+        this.x = x; this.y = y; this.radius = radius;
+        this.color = color; this.velocity = velocity;
+        this.alpha = 1;
+    }
+    draw() {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.restore();
+    }
+    update() {
+        this.velocity.x *= 0.98;
+        this.velocity.y *= 0.98;
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+        this.alpha -= 0.02;
+        this.draw();
+    }
+}
+
+const player = new Player(canvas.width / 2, canvas.height / 2, 15, '#fff');
+
+function spawnEnemies() {
+    if (!gameActive) return;
+    const radius = Math.random() * 20 + 10;
+    let x, y;
+
+    if (Math.random() < 0.5) {
+        x = Math.random() < 0.5 ? 0 - radius : canvas.width + radius;
+        y = Math.random() * canvas.height;
+    } else {
+        x = Math.random() * canvas.width;
+        y = Math.random() < 0.5 ? 0 - radius : canvas.height + radius;
+    }
+
+    const color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+    const angle = Math.atan2(player.y - y, player.x - x);
+    const speed = 1.5 + (score / 5000); // Ball oshgan sari tezlashadi
+    const velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
+
+    enemies.push(new Enemy(x, y, radius, color, velocity));
+    setTimeout(spawnEnemies, Math.max(200, 1000 - (score / 100)));
+}
+
+function fire() {
+    if (!gameActive) return;
+    const angle = Math.atan2(mousePos.y - player.y, mousePos.x - player.x);
+    const velocity = { x: Math.cos(angle) * 8, y: Math.sin(angle) * 8 };
+    projectiles.push(new Projectile(player.x, player.y, 5, '#00f2ff', velocity));
+}
+
+function animate() {
+    if (!gameActive) return;
+    requestAnimationFrame(animate);
+    
+    ctx.fillStyle = 'rgba(2, 2, 5, 0.15)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    player.draw();
+
+    particles.forEach((particle, index) => {
+        if (particle.alpha <= 0) particles.splice(index, 1);
+        else particle.update();
+    });
+
+    projectiles.forEach((proj, index) => {
+        proj.update();
+        if (proj.x < 0 || proj.x > canvas.width || proj.y < 0 || proj.y > canvas.height) {
+            projectiles.splice(index, 1);
+        }
+    });
+
+    enemies.forEach((enemy, index) => {
+        enemy.update();
+
+        const distPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+        if (distPlayer - enemy.radius - player.radius < 1) {
+            gameActive = false;
+            clearInterval(fireInterval);
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('finalScore').innerText = `SYSTEM PERFORMANCE: ${score}`;
+        }
+
+        projectiles.forEach((proj, pIndex) => {
+            const distProj = Math.hypot(proj.x - enemy.x, proj.y - enemy.y);
+            if (distProj - enemy.radius - proj.radius < 1) {
+                // Portlash
+                for (let i = 0; i < 15; i++) {
+                    particles.push(new Particle(enemy.x, enemy.y, Math.random() * 3, enemy.color, {
+                        x: (Math.random() - 0.5) * 6,
+                        y: (Math.random() - 0.5) * 6
+                    }));
+                }
+                score += 100;
+                scoreEl.innerText = score;
+                enemies.splice(index, 1);
+                projectiles.splice(pIndex, 1);
+            }
+        });
+    });
+}
+
+// Avtomat otish mexanikasi
+window.addEventListener('mousedown', (e) => {
+    isMouseDown = true;
+    mousePos = { x: e.clientX, y: e.clientY };
+    fire(); // Birinchi o'qni srazu otadi
+    fireInterval = setInterval(fire, 150); // Har 150ms da otadi
+});
+
+window.addEventListener('mouseup', () => {
+    isMouseDown = false;
+    clearInterval(fireInterval);
+});
+
+window.addEventListener('mousemove', (e) => {
+    mousePos = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('resize', () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    player.x = canvas.width / 2;
+    player.y = canvas.height / 2;
+});
+
+spawnEnemies();
+animate();
+</script>
+</body>
+</html>
